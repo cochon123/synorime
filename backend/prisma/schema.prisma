@@ -1,0 +1,53 @@
+// Schéma Prisma pour la base de données Synonyme & Rime
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Table des mots avec leur phonétique
+// Basée sur les données de Lexique.org
+model Mot {
+  id              Int      @id @default(autoincrement())
+  orthographe     String   // Forme écrite du mot (ex: "amour")
+  phonetique      String   // Transcription phonétique (ex: "amuR")
+  rimeSignature   String   // Suffixe phonétique pour la rime (ex: "uR")
+  nbSyllabes      Int      @default(1) // Nombre de syllabes
+  categorie       String?  // Catégorie grammaticale (NOM, VER, ADJ, etc.)
+  frequence       Float?   // Fréquence d'usage (optionnel)
+  
+  // Index pour accélérer les recherches
+  @@index([orthographe])
+  @@index([rimeSignature])
+  @@index([phonetique])
+  
+  // Un mot unique par orthographe+catégorie
+  @@unique([orthographe, categorie])
+}
+
+// Table des synsets (groupes de synonymes)
+// Basée sur WOLF (WordNet Libre du Français)
+model Synset {
+  id          Int      @id @default(autoincrement())
+  synsetId    String   @unique // Identifiant WordNet (ex: "eng-30-00002137-a")
+  definition  String?  // Définition du synset
+  
+  // Relation avec les mots membres
+  membres     MotSynset[]
+}
+
+// Table de liaison Mot <-> Synset (many-to-many)
+model MotSynset {
+  id          Int      @id @default(autoincrement())
+  mot         String   // Le mot (lemme)
+  synsetId    Int
+  synset      Synset   @relation(fields: [synsetId], references: [id], onDelete: Cascade)
+  
+  @@index([mot])
+  @@index([synsetId])
+  @@unique([mot, synsetId])
+}
