@@ -3,18 +3,75 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 
 /**
- * Calcule la signature de rime à partir d'une transcription phonétique
- * La rime = depuis la dernière voyelle accentuée jusqu'à la fin
- * 
- * Pour simplifier, on prend les 2-3 derniers phonèmes
+ * Convertit la phonétique Lexique vers API standard (copie depuis import-lexique.ts)
+ */
+function convertirPhonetiqueLexiqueVersAPI(phon: string): string {
+  if (!phon) return '';
+  
+  const mapping: Record<string, string> = {
+    '1': 'ɛ̃', '2': 'ø', '5': 'ɛ̃', '8': 'ɛ', '9': 'œ',
+    '@': 'ə', '§': 'ɑ̃', 'O': 'ɔ̃', 'R': 'ʁ', 'G': 'ŋ',
+    'j': 'j', 'w': 'w', 'H': 'ɥ',
+  };
+  
+  let result = '';
+  for (let i = 0; i < phon.length; i++) {
+    result += mapping[phon[i]] || phon[i].toLowerCase();
+  }
+  return result;
+}
+
+/**
+ * Calcule les signatures de rimes (riche/suffisante/pauvre)
+ */
+function calculerRimeSignatures(phon: string): {
+  riche: string;
+  suffisante: string;
+  pauvre: string;
+} {
+  if (!phon) return { riche: '', suffisante: '', pauvre: '' };
+  
+  const phonAPI = convertirPhonetiqueLexiqueVersAPI(phon);
+  const voyelles = ['a', 'ɑ', 'ɑ̃', 'e', 'ə', 'ɛ', 'ɛ̃', 'ɛː', 'i', 'o', 'ø', 'œ', 'œ̃', 'ɔ', 'ɔ̃', 'u', 'y'];
+  
+  let dernierIndexVoyelle = -1;
+  for (let i = phonAPI.length - 1; i >= 0; i--) {
+    if (voyelles.some(v => phonAPI.substring(i).startsWith(v))) {
+      dernierIndexVoyelle = i;
+      break;
+    }
+  }
+  
+  if (dernierIndexVoyelle === -1) {
+    return { riche: phonAPI, suffisante: phonAPI, pauvre: phonAPI };
+  }
+  
+  const rimeRiche = phonAPI.slice(dernierIndexVoyelle);
+  
+  let longueurVoyelle = 1;
+  if (dernierIndexVoyelle + 1 < phonAPI.length) {
+    const charSuivant = phonAPI[dernierIndexVoyelle + 1];
+    if (charSuivant === '̃' || charSuivant === 'ː') {
+      longueurVoyelle = 2;
+    }
+  }
+  
+  const rimePauvre = phonAPI.slice(dernierIndexVoyelle, dernierIndexVoyelle + longueurVoyelle);
+  
+  let rimeSuffisante = rimeRiche;
+  const apresVoyelle = phonAPI.slice(dernierIndexVoyelle + longueurVoyelle);
+  if (apresVoyelle.length > 2) {
+    rimeSuffisante = phonAPI.slice(dernierIndexVoyelle, dernierIndexVoyelle + longueurVoyelle + 2);
+  }
+  
+  return { riche: rimeRiche, suffisante: rimeSuffisante, pauvre: rimePauvre };
+}
+
+/**
+ * Wrapper pour compatibilité
  */
 function calculerRimeSignature(phonetique: string): string {
-  // Nettoyer la phonétique (enlever espaces, caractères spéciaux)
-  const phon = phonetique.trim().replace(/[^a-zA-Z]/g, '');
-  
-  // Prendre les 3 derniers caractères comme signature de rime
-  const longueur = Math.min(3, phon.length);
-  return phon.slice(-longueur).toLowerCase();
+  return calculerRimeSignatures(phonetique).riche;
 }
 
 /**
@@ -150,13 +207,16 @@ async function main() {
   // Insérer les mots
   console.log('📝 Insertion des mots...');
   for (const mot of extraitLexique) {
-    const rimeSignature = calculerRimeSignature(mot.phonetique);
+    const rimeSignatures = calculerRimeSignatures(mot.phonetique);
     
     await prisma.mot.create({
       data: {
         orthographe: mot.orthographe,
         phonetique: mot.phonetique,
-        rimeSignature,
+        rimeSignature: rimeSignatures.riche,
+        rimeRiche: rimeSignatures.riche,
+        rimeSuffisante: rimeSignatures.suffisante,
+        rimePauvre: rimeSignatures.pauvre,
         nbSyllabes: mot.nbSyllabes,
         categorie: mot.categorie,
         frequence: mot.frequence,

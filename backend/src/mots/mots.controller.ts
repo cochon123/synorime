@@ -37,17 +37,23 @@ export class MotsController {
   /**
    * GET /api/mots/rimes
    * Trouve tous les mots qui riment avec le mot donné
+   * @param typeRime Type de rime : 'riche' (défaut), 'suffisante' ou 'pauvre'
    */
   @Get('rimes')
-  async rimes(@Query('mot') mot: string) {
+  async rimes(
+    @Query('mot') mot: string,
+    @Query('typeRime') typeRime?: 'riche' | 'suffisante' | 'pauvre',
+  ) {
     if (!mot) {
       throw new BadRequestException('Le paramètre "mot" est requis');
     }
 
-    const resultats = await this.motsService.trouverRimes(mot);
+    const type = typeRime || 'riche';
+    const resultats = await this.motsService.trouverRimes(mot, type);
     
     return {
       motRecherche: mot,
+      typeRime: type,
       nombreResultats: resultats.length,
       resultats,
     };

@@ -5,21 +5,121 @@ import * as path from 'path';
 const prisma = new PrismaClient();
 
 /**
- * Calcule la signature de rime à partir d'une transcription phonétique
- * Simplifié : prend les 3 derniers caractères phonétiques
+ * Convertit la phonétique Lexique.org (avec chiffres) en phonétique API standard
+ * Documentation Lexique : http://www.lexique.org/public/phonetique.php
+ * 
+ * Correspondances principales :
+ * 1=ɛ̃ (brin), 2=ø (peu), 5=ɛ̃ (pain), 8=ɛ (père), 9=œ (peur)
+ * @=ə (le), §=ɑ̃ (temps), O=ɔ̃ (bon), R=ʁ
  */
-function calculerRimeSignature(phon: string): string {
+function convertirPhonetiqueLexiqueVersAPI(phon: string): string {
   if (!phon) return '';
   
-  // Nettoyer : enlever chiffres, caractères spéciaux
-  const phonClean = phon
-    .replace(/[0-9@~§]/g, '')
-    .replace(/[^a-zA-ZœɛɔãẼõɑ]/gi, '')
-    .toLowerCase();
+  // Mapping Lexique → API phonétique internationale
+  const mapping: Record<string, string> = {
+    '1': 'ɛ̃',   // brin
+    '2': 'ø',   // peu
+    '5': 'ɛ̃',   // pain (variante de 1)
+    '8': 'ɛ',   // père
+    '9': 'œ',   // peur *** IMPORTANT pour notre cas ***
+    '@': 'ə',   // le
+    '§': 'ɑ̃',   // temps
+    'O': 'ɔ̃',   // bon
+    'R': 'ʁ',   // r français
+    'G': 'ŋ',   // parking
+    'j': 'j',   // yeux
+    'w': 'w',   // oui
+    'H': 'ɥ',   // huit
+  };
   
-  // Prendre les 3 derniers phonèmes
-  const longueur = Math.min(3, phonClean.length);
-  return phonClean.slice(-longueur) || phonClean;
+  let result = '';
+  for (let i = 0; i < phon.length; i++) {
+    const char = phon[i];
+    if (mapping[char]) {
+      result += mapping[char];
+    } else {
+      result += char.toLowerCase();
+    }
+  }
+  
+  return result;
+}
+
+/**
+ * Calcule les signatures de rimes à partir d'une transcription phonétique
+ * Retourne { riche, suffisante, pauvre } pour différents niveaux de rimes
+ */
+function calculerRimeSignatures(phon: string): {
+  riche: string;      // Voyelle tonique + tout ce qui suit
+  suffisante: string; // Voyelle tonique + 1-2 consonnes
+  pauvre: string;     // Voyelle tonique seule
+} {
+  if (!phon) return { riche: '', suffisante: '', pauvre: '' };
+  
+  // Convertir la phonétique Lexique en API standard
+  const phonAPI = convertirPhonetiqueLexiqueVersAPI(phon);
+  
+  // Liste complète des voyelles en phonétique API
+  const voyelles = [
+    'a', 'ɑ', 'ɑ̃',
+    'e', 'ə', 'ɛ', 'ɛ̃', 'ɛː',
+    'i',
+    'o', 'ø', 'œ', 'œ̃', 'ɔ', 'ɔ̃',
+    'u', 'y'
+  ];
+  
+  // Trouver la dernière voyelle (voyelle tonique)
+  let dernierIndexVoyelle = -1;
+  for (let i = phonAPI.length - 1; i >= 0; i--) {
+    // Vérifier si c'est une voyelle (en tenant compte des diacritiques)
+    const char = phonAPI[i];
+    const charSuivant = i + 1 < phonAPI.length ? phonAPI[i + 1] : '';
+    const digramme = char + charSuivant;
+    
+    if (voyelles.some(v => phonAPI.substring(i).startsWith(v))) {
+      dernierIndexVoyelle = i;
+      break;
+    }
+  }
+  
+  if (dernierIndexVoyelle === -1) {
+    // Pas de voyelle trouvée, retourner la phonétique complète
+    return { riche: phonAPI, suffisante: phonAPI, pauvre: phonAPI };
+  }
+  
+  // RIME RICHE : tout depuis la voyelle tonique
+  const rimeRiche = phonAPI.slice(dernierIndexVoyelle);
+  
+  // RIME PAUVRE : juste la voyelle tonique
+  let longueurVoyelle = 1;
+  // Gérer les voyelles avec diacritiques (ɛ̃, ɔ̃, etc.)
+  if (dernierIndexVoyelle + 1 < phonAPI.length) {
+    const charSuivant = phonAPI[dernierIndexVoyelle + 1];
+    if (charSuivant === '̃' || charSuivant === 'ː') {
+      longueurVoyelle = 2;
+    }
+  }
+  const rimePauvre = phonAPI.slice(dernierIndexVoyelle, dernierIndexVoyelle + longueurVoyelle);
+  
+  // RIME SUFFISANTE : voyelle + jusqu'à 2 consonnes suivantes
+  let rimeSuffisante = rimeRiche;
+  const apresVoyelle = phonAPI.slice(dernierIndexVoyelle + longueurVoyelle);
+  if (apresVoyelle.length > 2) {
+    rimeSuffisante = phonAPI.slice(dernierIndexVoyelle, dernierIndexVoyelle + longueurVoyelle + 2);
+  }
+  
+  return {
+    riche: rimeRiche,
+    suffisante: rimeSuffisante,
+    pauvre: rimePauvre,
+  };
+}
+
+/**
+ * Fonction wrapper pour compatibilité - retourne la rime riche par défaut
+ */
+function calculerRimeSignature(phon: string): string {
+  return calculerRimeSignatures(phon).riche;
 }
 
 /**
@@ -114,14 +214,17 @@ async function importerLexique() {
     //   continue;
     // }
 
-    const rimeSignature = calculerRimeSignature(phon);
+    const rimeSignatures = calculerRimeSignatures(phon);
     const categorie = normaliserCategorie(cgram);
     const frequence = freqFilms + freqLivres;
 
     batch.push({
       orthographe: ortho,
       phonetique: phon,
-      rimeSignature,
+      rimeSignature: rimeSignatures.riche,     // Rime complète (par défaut)
+      rimeRiche: rimeSignatures.riche,         // Voyelle tonique + tout
+      rimeSuffisante: rimeSignatures.suffisante, // Voyelle + 1-2 consonnes
+      rimePauvre: rimeSignatures.pauvre,       // Voyelle seule
       nbSyllabes: nbsyll,
       categorie,
       frequence,

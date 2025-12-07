@@ -13,10 +13,25 @@ export class MotsService {
   constructor(private prisma: PrismaService) {}
 
   /**
+   * Normalise les phonèmes proches pour les rimes
+   * Exemple: ø et œ riment ensemble (peu/peur)
+   */
+  private normaliserRimePourRecherche(rime: string): string {
+    return rime
+      .replace(/ø/g, 'œ')  // Normaliser ø vers œ
+      .replace(/e/g, 'ə')  // Normaliser e vers ə (schwa)
+      .toLowerCase();
+  }
+
+  /**
    * Trouve les mots qui riment avec le mot donné
    * (même signature de rime = même suffixe phonétique)
+   * @param typeRime Type de rime : 'riche' (défaut), 'suffisante' ou 'pauvre'
    */
-  async trouverRimes(mot: string): Promise<ResultatRecherche[]> {
+  async trouverRimes(
+    mot: string,
+    typeRime: 'riche' | 'suffisante' | 'pauvre' = 'riche',
+  ): Promise<ResultatRecherche[]> {
     // 1. Trouver la signature de rime du mot d'entrée
     const motSource = await this.prisma.mot.findFirst({
       where: { orthographe: mot.toLowerCase() },
@@ -26,10 +41,28 @@ export class MotsService {
       return [];
     }
 
-    // 2. Trouver tous les mots avec la même signature de rime
-    const motsRimant = await this.prisma.mot.findMany({
+    // 2. Choisir le champ de rime selon le type demandé
+    const champRime =
+      typeRime === 'pauvre'
+        ? motSource.rimePauvre
+        : typeRime === 'suffisante'
+          ? motSource.rimeSuffisante
+          : motSource.rimeRiche;
+
+    const champWhere =
+      typeRime === 'pauvre'
+        ? 'rimePauvre'
+        : typeRime === 'suffisante'
+          ? 'rimeSuffisante'
+          : 'rimeRiche';
+
+    // 3. Pour gérer les phonèmes proches (ø/œ), on récupère plus de mots
+    // et on filtre ensuite avec normalisation
+    const rimeNormalisee = this.normaliserRimePourRecherche(champRime);
+    
+    // Récupérer tous les mots qui pourraient rimer (sans limite initialement)
+    const tousLesMots = await this.prisma.mot.findMany({
       where: {
-        rimeSignature: motSource.rimeSignature,
         orthographe: { not: mot.toLowerCase() },
       },
       select: {
@@ -37,10 +70,27 @@ export class MotsService {
         phonetique: true,
         categorie: true,
         nbSyllabes: true,
+        rimeRiche: true,
+        rimeSuffisante: true,
+        rimePauvre: true,
+        frequence: true,
       },
-      orderBy: { frequence: 'desc' },
-      take: 100,
     });
+
+    // Filtrer les mots qui riment (avec normalisation des phonèmes proches)
+    const motsRimant = tousLesMots
+      .filter((m) => {
+        const rimeMotNormalisee = this.normaliserRimePourRecherche(
+          typeRime === 'pauvre'
+            ? m.rimePauvre
+            : typeRime === 'suffisante'
+              ? m.rimeSuffisante
+              : m.rimeRiche
+        );
+        return rimeMotNormalisee === rimeNormalisee;
+      })
+      .sort((a, b) => (b.frequence || 0) - (a.frequence || 0))
+      .slice(0, 10000);
 
     return motsRimant.map((m) => ({
       mot: m.orthographe,

@@ -15,7 +15,10 @@ model Mot {
   id              Int      @id @default(autoincrement())
   orthographe     String   // Forme écrite du mot (ex: "amour")
   phonetique      String   // Transcription phonétique (ex: "amuR")
-  rimeSignature   String   // Suffixe phonétique pour la rime (ex: "uR")
+  rimeSignature   String   // Suffixe phonétique pour la rime (ex: "uR") - par défaut = rimeRiche
+  rimeRiche       String   // Rime riche : voyelle tonique + tout ce qui suit (ex: "œʁ")
+  rimeSuffisante  String   // Rime suffisante : voyelle tonique + 1-2 consonnes
+  rimePauvre      String   // Rime pauvre : voyelle tonique seule (assonance)
   nbSyllabes      Int      @default(1) // Nombre de syllabes
   categorie       String?  // Catégorie grammaticale (NOM, VER, ADJ, etc.)
   frequence       Float?   // Fréquence d'usage (optionnel)
@@ -23,6 +26,9 @@ model Mot {
   // Index pour accélérer les recherches
   @@index([orthographe])
   @@index([rimeSignature])
+  @@index([rimeRiche])
+  @@index([rimeSuffisante])
+  @@index([rimePauvre])
   @@index([phonetique])
   
   // Un mot unique par orthographe+catégorie
