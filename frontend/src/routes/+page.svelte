@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 
 	// État de l'application
-	let mode: 'simple' | 'avance' = 'simple';
+	let mode: 'simple' | 'avance' | 'debug' = 'simple';
 	let motSimple = '';
 	let motRime = '';
 	let motSynonyme = '';
@@ -11,6 +11,14 @@
 	let rechercheFaite = false;
 	let stats: any = null;
 	let erreur = '';
+
+	// État debug
+	let motDebug = '';
+	let synonymes: any[] = [];
+	let rimes: any[] = [];
+	let intersection: any[] = [];
+	let debugLoading = false;
+	let debugFaite = false;
 
 	// Options de tri
 	let triPar: 'alphabetique' | 'syllabes' | 'frequence' | 'categorie' = 'frequence';
@@ -130,6 +138,42 @@
 	function handleKeydown(e: KeyboardEvent) {
 		if (e.key === 'Enter') rechercher();
 	}
+
+	async function rechercherDebug() {
+		if (!motDebug.trim()) return;
+
+		debugLoading = true;
+		debugFaite = false;
+		synonymes = [];
+		rimes = [];
+		intersection = [];
+		erreur = '';
+
+		try {
+			// Récupérer les synonymes
+			const synRes = await fetch(`${API_URL}/mots/synonymes?mot=${encodeURIComponent(motDebug.trim())}`);
+			const synData = await synRes.json();
+			synonymes = synData.resultats || [];
+
+			// Récupérer les rimes
+			const rimRes = await fetch(`${API_URL}/mots/rimes?mot=${encodeURIComponent(motDebug.trim())}`);
+			const rimData = await rimRes.json();
+			rimes = rimData.resultats || [];
+
+			// Récupérer l'intersection
+			const intRes = await fetch(`${API_URL}/mots/rime-synonyme?mot=${encodeURIComponent(motDebug.trim())}`);
+			const intData = await intRes.json();
+			intersection = intData.resultats || [];
+
+			debugFaite = true;
+		} catch (e) {
+			erreur = 'Erreur de connexion au serveur';
+			console.error(e);
+		} finally {
+			debugLoading = false;
+		}
+	}
+
 </script>
 
 <svelte:head>
@@ -178,6 +222,14 @@
 					<span class="toggle-icon">⚡</span>
 					Avancé
 				</button>
+				<button
+					class="toggle-btn"
+					class:active={mode === 'debug'}
+					on:click={() => (mode = 'debug')}
+				>
+					<span class="toggle-icon">🔧</span>
+					Debug
+				</button>
 			</div>
 
 			<!-- Formulaire de recherche -->
@@ -198,7 +250,16 @@
 							mot
 						</p>
 					</div>
-				{:else}
+					<button class="search-btn" on:click={rechercher} disabled={loading}>
+						{#if loading}
+							<span class="spinner"></span>
+							Recherche...
+						{:else}
+							<span class="search-icon">🔍</span>
+							Rechercher
+						{/if}
+					</button>
+				{:else if mode === 'avance'}
 					<div class="input-row">
 						<div class="input-group">
 							<label for="mot-rime">Rime avec</label>
@@ -228,17 +289,40 @@
 						Trouve des mots qui <strong>riment</strong> avec le premier et sont
 						<strong>synonymes</strong> du second
 					</p>
+					<button class="search-btn" on:click={rechercher} disabled={loading}>
+						{#if loading}
+							<span class="spinner"></span>
+							Recherche...
+						{:else}
+							<span class="search-icon">🔍</span>
+							Rechercher
+						{/if}
+					</button>
+				{:else if mode === 'debug'}
+					<div class="input-group">
+						<label for="mot-debug">Mot à analyser</label>
+						<input
+							id="mot-debug"
+							type="text"
+							bind:value={motDebug}
+							on:keydown={(e) => e.key === 'Enter' && rechercherDebug()}
+							placeholder="Ex: amour, liberté..."
+							autocomplete="off"
+						/>
+						<p class="input-hint">
+							Affiche les synonymes, les rimes, et leur intersection.
+						</p>
+					</div>
+					<button class="search-btn" on:click={rechercherDebug} disabled={debugLoading}>
+						{#if debugLoading}
+							<span class="spinner"></span>
+							Analyse...
+						{:else}
+							<span class="search-icon">🔧</span>
+							Analyser
+						{/if}
+					</button>
 				{/if}
-
-				<button class="search-btn" on:click={rechercher} disabled={loading}>
-					{#if loading}
-						<span class="spinner"></span>
-						Recherche...
-					{:else}
-						<span class="search-icon">🔍</span>
-						Rechercher
-					{/if}
-				</button>
 			</div>
 		</section>
 
@@ -250,8 +334,112 @@
 			</div>
 		{/if}
 
-		<!-- Résultats -->
-		{#if rechercheFaite}
+		<!-- Mode Debug: Trois panneaux -->
+		{#if mode === 'debug' && debugFaite}
+			<section class="debug-section">
+				<div class="debug-panels">
+					<!-- Panneau gauche: Synonymes -->
+					<div class="debug-panel panel-synonymes">
+						<h2 class="panel-title">Synonymes</h2>
+						<div class="panel-count">{synonymes.length}</div>
+						<div class="panel-content">
+							{#if synonymes.length > 0}
+								<div class="word-list">
+									{#each synonymes as item}
+										<div class="word-item">
+											<span class="word-text">{item.mot}</span>
+											{#if item.categorie}
+												<span class="word-cat" style="background-color: {getCategorieColor(item.categorie)}">
+													{getCategorieLabel(item.categorie)}
+												</span>
+											{/if}
+										</div>
+									{/each}
+								</div>
+							{:else}
+								<p class="panel-empty">Aucun synonyme trouvé</p>
+							{/if}
+						</div>
+					</div>
+
+					<!-- Panneau centre: Intersection -->
+					<div class="debug-panel panel-intersection">
+						<h2 class="panel-title">Intersection</h2>
+						<div class="panel-count highlight">{intersection.length}</div>
+						<div class="panel-content">
+							{#if intersection.length > 0}
+								<div class="word-list">
+									{#each intersection as item}
+										<div class="word-item highlight">
+											<span class="word-text">{item.mot}</span>
+											{#if item.categorie}
+												<span class="word-cat" style="background-color: {getCategorieColor(item.categorie)}">
+													{getCategorieLabel(item.categorie)}
+												</span>
+											{/if}
+										</div>
+									{/each}
+								</div>
+							{:else}
+								<p class="panel-empty">Aucune intersection trouvée ⚠️</p>
+							{/if}
+						</div>
+					</div>
+
+					<!-- Panneau droit: Rimes -->
+					<div class="debug-panel panel-rimes">
+						<h2 class="panel-title">Rimes</h2>
+						<div class="panel-count">{rimes.length}</div>
+						<div class="panel-content">
+							{#if rimes.length > 0}
+								<div class="word-list">
+									{#each rimes as item}
+										<div class="word-item">
+											<span class="word-text">{item.mot}</span>
+											{#if item.categorie}
+												<span class="word-cat" style="background-color: {getCategorieColor(item.categorie)}">
+													{getCategorieLabel(item.categorie)}
+												</span>
+											{/if}
+										</div>
+									{/each}
+								</div>
+							{:else}
+								<p class="panel-empty">Aucune rime trouvée</p>
+							{/if}
+						</div>
+					</div>
+				</div>
+
+				<!-- Statistiques de débogage -->
+				<div class="debug-stats">
+					<h3>Analyse</h3>
+					<div class="stats-grid">
+						<div class="stat-item">
+							<span class="stat-label">Synonymes totaux:</span>
+							<span class="stat-value">{synonymes.length}</span>
+						</div>
+						<div class="stat-item">
+							<span class="stat-label">Rimes totales:</span>
+							<span class="stat-value">{rimes.length}</span>
+						</div>
+						<div class="stat-item">
+							<span class="stat-label">Intersection:</span>
+							<span class="stat-value highlight">{intersection.length}</span>
+						</div>
+						<div class="stat-item">
+							<span class="stat-label">% d'intersection (syn/rim):</span>
+							<span class="stat-value">
+								{rimes.length > 0 ? ((intersection.length / rimes.length) * 100).toFixed(1) : 0}%
+							</span>
+						</div>
+					</div>
+				</div>
+			</section>
+		{/if}
+
+		<!-- Résultats normal -->
+		{#if mode !== 'debug' && rechercheFaite}
 			<section class="results-section">
 				<div class="results-header">
 					<h2>
@@ -1022,6 +1210,193 @@
 		}
 	}
 
+	/* ===== Debug Mode ===== */
+	.debug-section {
+		margin-bottom: 2rem;
+		animation: fadeInUp 0.6s ease-out 0.2s both;
+	}
+
+	.debug-panels {
+		display: grid;
+		grid-template-columns: 1fr 1fr 1fr;
+		gap: 1.5rem;
+		margin-bottom: 2rem;
+	}
+
+	.debug-panel {
+		background: var(--color-card);
+		backdrop-filter: blur(20px);
+		border: 2px solid var(--color-border);
+		border-radius: var(--radius-lg);
+		padding: 1.5rem;
+		display: flex;
+		flex-direction: column;
+		min-height: 400px;
+	}
+
+	.debug-panel.panel-synonymes {
+		border-color: #3b82f6;
+	}
+
+	.debug-panel.panel-rimes {
+		border-color: #f59e0b;
+	}
+
+	.debug-panel.panel-intersection {
+		border-color: #10b981;
+		background: linear-gradient(135deg, rgba(16, 185, 129, 0.05) 0%, rgba(16, 185, 129, 0.02) 100%),
+			var(--color-card);
+	}
+
+	.panel-title {
+		font-family: var(--font-display);
+		font-size: 1.5rem;
+		font-weight: 600;
+		margin-bottom: 0.5rem;
+		color: var(--color-text);
+	}
+
+	.panel-count {
+		display: inline-block;
+		background: var(--color-accent);
+		color: var(--color-bg-dark);
+		font-weight: 700;
+		font-size: 1.2rem;
+		padding: 0.5rem 1rem;
+		border-radius: 0.5rem;
+		margin-bottom: 1rem;
+	}
+
+	.panel-count.highlight {
+		background: #10b981;
+		color: white;
+		font-size: 1.4rem;
+	}
+
+	.panel-content {
+		flex: 1;
+		overflow-y: auto;
+		padding-right: 0.5rem;
+	}
+
+	.panel-content::-webkit-scrollbar {
+		width: 6px;
+	}
+
+	.panel-content::-webkit-scrollbar-track {
+		background: rgba(255, 255, 255, 0.05);
+		border-radius: 3px;
+	}
+
+	.panel-content::-webkit-scrollbar-thumb {
+		background: rgba(255, 255, 255, 0.2);
+		border-radius: 3px;
+	}
+
+	.panel-content::-webkit-scrollbar-thumb:hover {
+		background: rgba(255, 255, 255, 0.3);
+	}
+
+	.word-list {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+	}
+
+	.word-item {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.75rem;
+		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid rgba(255, 255, 255, 0.1);
+		border-radius: 0.5rem;
+		transition: all 0.2s ease;
+		font-size: 0.95rem;
+	}
+
+	.word-item:hover {
+		background: rgba(255, 255, 255, 0.08);
+		border-color: rgba(255, 255, 255, 0.2);
+	}
+
+	.word-item.highlight {
+		background: rgba(16, 185, 129, 0.1);
+		border-color: rgba(16, 185, 129, 0.3);
+	}
+
+	.word-text {
+		font-weight: 500;
+		color: var(--color-accent);
+		flex: 1;
+	}
+
+	.word-cat {
+		font-size: 0.75rem;
+		padding: 0.25rem 0.5rem;
+		border-radius: 0.25rem;
+		color: white;
+		font-weight: 600;
+	}
+
+	.panel-empty {
+		text-align: center;
+		color: var(--color-text-muted);
+		padding: 2rem 1rem;
+		font-size: 0.95rem;
+	}
+
+	.debug-stats {
+		background: var(--color-card);
+		backdrop-filter: blur(20px);
+		border: 2px solid var(--color-border);
+		border-radius: var(--radius-lg);
+		padding: 1.5rem;
+	}
+
+	.debug-stats h3 {
+		font-family: var(--font-display);
+		font-size: 1.3rem;
+		font-weight: 600;
+		margin-bottom: 1rem;
+		color: var(--color-text);
+	}
+
+	.stats-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+		gap: 1rem;
+	}
+
+	.debug-stats .stat-item {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 1rem;
+		background: rgba(255, 255, 255, 0.03);
+		border: 1px solid rgba(255, 255, 255, 0.1);
+		border-radius: 0.5rem;
+		text-align: left;
+	}
+
+	.stat-label {
+		color: var(--color-text-muted);
+		font-size: 0.9rem;
+	}
+
+	.stat-value {
+		font-family: var(--font-display);
+		font-weight: 700;
+		font-size: 1.5rem;
+		color: var(--color-accent);
+	}
+
+	.stat-value.highlight {
+		color: #10b981;
+		font-size: 1.8rem;
+	}
+
 	@keyframes fadeInUp {
 		from {
 			opacity: 0;
@@ -1113,6 +1488,18 @@
 		}
 
 		.tech-content {
+			grid-template-columns: 1fr;
+		}
+
+		.debug-panels {
+			grid-template-columns: 1fr;
+		}
+
+		.debug-panel {
+			min-height: auto;
+		}
+
+		.stats-grid {
 			grid-template-columns: 1fr;
 		}
 	}

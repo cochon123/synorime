@@ -54,7 +54,7 @@ export class MotsService {
    * Trouve les synonymes d'un mot
    * (mots appartenant aux mêmes synsets)
    */
-  async trouverSynonymes(mot: string): Promise<string[]> {
+  async trouverSynonymes(mot: string): Promise<ResultatRecherche[]> {
     // 1. Trouver les synsets contenant ce mot
     const synsets = await this.prisma.motSynset.findMany({
       where: { mot: mot.toLowerCase() },
@@ -77,7 +77,26 @@ export class MotsService {
       distinct: ['mot'],
     });
 
-    return membres.map((m) => m.mot);
+    // 3. Pour chaque mot, récupérer ses informations complètes
+    const motSet = new Set(membres.map((m) => m.mot));
+    const motsInfo = await this.prisma.mot.findMany({
+      where: {
+        orthographe: { in: Array.from(motSet) },
+      },
+      select: {
+        orthographe: true,
+        phonetique: true,
+        categorie: true,
+        nbSyllabes: true,
+      },
+    });
+
+    return motsInfo.map((m) => ({
+      mot: m.orthographe,
+      phonetique: m.phonetique,
+      categorie: m.categorie,
+      nbSyllabes: m.nbSyllabes,
+    }));
   }
 
   /**
@@ -91,7 +110,7 @@ export class MotsService {
     ]);
 
     // Créer un Set des synonymes pour recherche rapide
-    const setSynonymes = new Set(synonymes.map((s) => s.toLowerCase()));
+    const setSynonymes = new Set(synonymes.map((s) => s.mot.toLowerCase()));
 
     // Intersection: mots qui sont dans les deux listes
     const resultat = rimes.filter((r) => setSynonymes.has(r.mot.toLowerCase()));
@@ -113,7 +132,7 @@ export class MotsService {
     ]);
 
     // Créer un Set des synonymes pour recherche rapide
-    const setSynonymes = new Set(synonymes.map((s) => s.toLowerCase()));
+    const setSynonymes = new Set(synonymes.map((s) => s.mot.toLowerCase()));
 
     // Intersection: mots qui riment avec motA et sont synonymes de motB
     const resultat = rimes.filter((r) => setSynonymes.has(r.mot.toLowerCase()));
