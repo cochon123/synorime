@@ -1,7 +1,10 @@
 # Stage 1: Build
-FROM node:20-alpine AS builder
+FROM node:20-slim AS builder
 
 WORKDIR /app
+
+# Installer OpenSSL pour Prisma
+RUN apt-get update && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 
 # Copier les fichiers de dépendances
 COPY package*.json ./
@@ -20,9 +23,12 @@ RUN npx prisma generate
 RUN npm run build
 
 # Stage 2: Production
-FROM node:20-alpine
+FROM node:20-slim
 
 WORKDIR /app
+
+# Installer OpenSSL pour Prisma
+RUN apt-get update && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
 
 # Copier les fichiers nécessaires depuis le builder
 COPY --from=builder /app/dist ./dist
@@ -35,4 +41,4 @@ EXPOSE 3000
 
 # Commande de démarrage
 # Note: Les migrations doivent être exécutées avant le démarrage
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main"]
+CMD ["sh", "-c", "sleep 10 && npx prisma migrate deploy && node dist/src/main.js"]

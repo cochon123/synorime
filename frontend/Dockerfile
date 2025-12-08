@@ -13,7 +13,8 @@ RUN npm ci
 COPY . .
 
 # Construire l'application pour la production
-RUN npm run build
+ARG VITE_API_URL=http://backend:3000/api
+RUN VITE_API_URL=${VITE_API_URL} npm run build
 
 # Stage 2: Production avec adaptateur node
 FROM node:20-alpine
@@ -28,5 +29,8 @@ COPY --from=builder /app/node_modules ./node_modules
 # Exposer le port
 EXPOSE 4173
 
-# Démarrer le serveur de prévisualisation
-CMD ["npm", "run", "preview", "--", "--host", "0.0.0.0", "--port", "4173"]
+# Définir la variable d'environnement pour le port
+ENV PORT=4173
+
+# Démarrer le serveur de production
+CMD ["node", "build/index.js"]
